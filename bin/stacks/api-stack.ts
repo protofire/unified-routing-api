@@ -32,10 +32,12 @@ export class APIStack extends cdk.Stack {
       provisionedConcurrency: number;
       internalApiKey?: string;
       throttlingOverride?: string;
-      // Create dashboards, alarms, Contributor Insights and Lambda Insights (default: true)
-      enableMonitoring?: boolean;
-      // Create the WAF IP throttling Web ACL for API Gateway (default: true)
-      enableWaf?: boolean;
+      // Optional infra parts, all enabled by default (see bin/app.ts for the matching env vars)
+      enableDashboards?: boolean; // CloudWatch dashboards
+      enableContributorInsights?: boolean; // CloudWatch Contributor Insights rules
+      enableAlarms?: boolean; // CloudWatch alarms
+      enableLambdaInsights?: boolean; // Lambda Insights IAM policy
+      enableWaf?: boolean; // WAF IP throttling Web ACL on API Gateway
       chatbotSNSArn?: string;
       stage: STAGE;
       envVars: Record<string, string>;
@@ -47,7 +49,10 @@ export class APIStack extends cdk.Stack {
       stage,
       chatbotSNSArn,
       internalApiKey,
-      enableMonitoring = true,
+      enableDashboards = true,
+      enableContributorInsights = true,
+      enableAlarms = true,
+      enableLambdaInsights = true,
       enableWaf = true,
     } = props;
 
@@ -215,7 +220,7 @@ export class APIStack extends cdk.Stack {
       assumedBy: new aws_iam.ServicePrincipal('lambda.amazonaws.com'),
       managedPolicies: [
         aws_iam.ManagedPolicy.fromAwsManagedPolicyName('service-role/AWSLambdaBasicExecutionRole'),
-        ...(enableMonitoring
+        ...(enableLambdaInsights
           ? [aws_iam.ManagedPolicy.fromAwsManagedPolicyName('CloudWatchLambdaInsightsExecutionRolePolicy')]
           : []),
         aws_iam.ManagedPolicy.fromAwsManagedPolicyName('AmazonDynamoDBFullAccess'),
@@ -270,13 +275,17 @@ export class APIStack extends cdk.Stack {
       envVars: props.envVars,
     });
 
-    if (enableMonitoring) {
-      /* Dashboard */
+    /* Dashboard (also holds the Contributor Insights rules) */
+    if (enableDashboards || enableContributorInsights) {
       new DashboardStack(this, 'DashboardStack', {
         apiName: api.restApiName,
         quoteLambdaName: quoteLambda.functionName,
+        enableDashboards,
+        enableContributorInsights,
       });
+    }
 
+    if (enableDashboards) {
       /* Pair tracking dashboard for X */
       new XPairDashboardStack(this, 'XPairDashboardStack', {});
     }
@@ -291,7 +300,7 @@ export class APIStack extends cdk.Stack {
     });
     quote.addMethod('POST', quoteLambdaIntegration);
 
-    if (enableMonitoring) {
+    if (enableAlarms) {
       /* Alarms */
       const apiAlarm5xxSev2 = new aws_cloudwatch.Alarm(this, 'UnifiedRoutingAPI-SEV2-5XXAlarm', {
         alarmName: 'UnifiedRoutingAPI-SEV2-5XX',

@@ -307,18 +307,32 @@ ChainConfigManager.getChainIdsByRoutingType(RoutingType.CLASSIC).forEach((chainI
   jsonRpcProviders[mapKey] = process.env[mapKey] || '';
 });
 
-// Infra feature flags: enabled unless the env var is set to 'false' (e.g. in staging accounts to save costs).
-const isFlagEnabled = (value: string | undefined): boolean => value?.trim().toLowerCase() !== 'false';
+// Infra feature flags (deploy-time env vars). Each part is enabled unless its env var is 'false'.
+//   ENABLE_MONITORING           default for the next four flags (e.g. 'false' in staging accounts)
+//   ENABLE_DASHBOARDS           CloudWatch dashboards
+//   ENABLE_CONTRIBUTOR_INSIGHTS CloudWatch Contributor Insights rules
+//   ENABLE_ALARMS               CloudWatch alarms
+//   ENABLE_LAMBDA_INSIGHTS      Lambda Insights IAM policy
+//   ENABLE_CHATBOT              alarm notifications to CHATBOT_SNS_ARN
+//   ENABLE_WAF                  WAF IP throttling Web ACL on API Gateway
+// An unset or empty env var falls back to the default, so e.g. ENABLE_MONITORING=false + ENABLE_ALARMS=true keeps only alarms.
+const readFlag = (name: string, fallback = true): boolean => {
+  const value = process.env[name]?.trim().toLowerCase();
+  return value ? value !== 'false' : fallback;
+};
+const enableMonitoring = readFlag('ENABLE_MONITORING');
 
 new APIStack(app, `${SERVICE_NAME}Stack`, {
   provisionedConcurrency: process.env.PROVISION_CONCURRENCY ? parseInt(process.env.PROVISION_CONCURRENCY) : 0,
   throttlingOverride: process.env.THROTTLE_PER_FIVE_MINS,
-  // ENABLE_MONITORING: dashboards, alarms, Contributor Insights and Lambda Insights
-  enableMonitoring: isFlagEnabled(process.env.ENABLE_MONITORING),
-  // ENABLE_WAF: WAF IP throttling Web ACL on API Gateway
-  enableWaf: isFlagEnabled(process.env.ENABLE_WAF),
+  enableDashboards: readFlag('ENABLE_DASHBOARDS', enableMonitoring),
+  enableContributorInsights: readFlag('ENABLE_CONTRIBUTOR_INSIGHTS', enableMonitoring),
+  enableAlarms: readFlag('ENABLE_ALARMS', enableMonitoring),
+  enableLambdaInsights: readFlag('ENABLE_LAMBDA_INSIGHTS', enableMonitoring),
+  enableWaf: readFlag('ENABLE_WAF'),
   internalApiKey: 'test-api-key',
-  chatbotSNSArn: process.env.CHATBOT_SNS_ARN,
+  // Alarm notifications are sent only when the topic ARN is set and ENABLE_CHATBOT is not 'false'
+  chatbotSNSArn: readFlag('ENABLE_CHATBOT') ? process.env.CHATBOT_SNS_ARN : undefined,
   stage: STAGE.LOCAL,
   envVars: {
     ...envVars,
