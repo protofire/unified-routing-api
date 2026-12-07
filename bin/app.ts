@@ -307,9 +307,16 @@ ChainConfigManager.getChainIdsByRoutingType(RoutingType.CLASSIC).forEach((chainI
   jsonRpcProviders[mapKey] = process.env[mapKey] || '';
 });
 
+// Infra feature flags: enabled unless the env var is set to 'false' (e.g. in staging accounts to save costs).
+const isFlagEnabled = (value: string | undefined): boolean => value?.trim().toLowerCase() !== 'false';
+
 new APIStack(app, `${SERVICE_NAME}Stack`, {
   provisionedConcurrency: process.env.PROVISION_CONCURRENCY ? parseInt(process.env.PROVISION_CONCURRENCY) : 0,
   throttlingOverride: process.env.THROTTLE_PER_FIVE_MINS,
+  // ENABLE_MONITORING: dashboards, alarms, Contributor Insights and Lambda Insights
+  enableMonitoring: isFlagEnabled(process.env.ENABLE_MONITORING),
+  // ENABLE_WAF: WAF IP throttling Web ACL on API Gateway
+  enableWaf: isFlagEnabled(process.env.ENABLE_WAF),
   internalApiKey: 'test-api-key',
   chatbotSNSArn: process.env.CHATBOT_SNS_ARN,
   stage: STAGE.LOCAL,
