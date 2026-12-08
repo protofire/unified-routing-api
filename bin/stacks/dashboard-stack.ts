@@ -22,21 +22,31 @@ export type LambdaWidget = {
 export interface DashboardProps extends cdk.NestedStackProps {
   apiName: string;
   quoteLambdaName: string;
+  enableDashboards?: boolean; // CloudWatch dashboard (default: true)
+  enableContributorInsights?: boolean; // Contributor Insights rules used by the dashboard (default: true)
 }
 
 export class DashboardStack extends cdk.NestedStack {
   constructor(scope: Construct, name: string, props: DashboardProps) {
     super(scope, name, props);
 
-    const { apiName, quoteLambdaName } = props;
+    const { apiName, quoteLambdaName, enableDashboards = true, enableContributorInsights = true } = props;
     const region = cdk.Stack.of(this).region;
+
+    // Each part can be disabled separately; construct IDs are unchanged so enabled resources are not replaced.
+    const addInsightRule = (id: string, ruleProps: cdk.CfnResourceProps) => {
+      if (enableContributorInsights) new cdk.CfnResource(this, id, ruleProps);
+    };
+    const addDashboard = (id: string, dashboardProps: aws_cloudwatch.CfnDashboardProps) => {
+      if (enableDashboards) new aws_cloudwatch.CfnDashboard(this, id, dashboardProps);
+    };
 
     // No CDK resource exists for contributor insights at the moment so use raw CloudFormation.
     const REQUESTED_QUOTES_RULE_NAME = 'URARequestedQuotes';
     const REQUESTED_QUOTES_BY_CHAIN_RULE_NAME = 'URARequestedQuotesByChain';
     const RESPONSE_QUOTE_RULE_NAME = 'URAResponseQuotes';
     const RESPONSE_QUOTE_BY_CHAIN_RULE_NAME = 'URAResponseQuotesByChain';
-    new cdk.CfnResource(this, 'URAQuoteContributorInsights', {
+    addInsightRule('URAQuoteContributorInsights', {
       type: 'AWS::CloudWatch::InsightRule',
       properties: {
         RuleBody: JSON.stringify({
@@ -66,7 +76,7 @@ export class DashboardStack extends cdk.NestedStack {
       },
     });
 
-    new cdk.CfnResource(this, 'URAQuoteByChainContributorInsights', {
+    addInsightRule('URAQuoteByChainContributorInsights', {
       type: 'AWS::CloudWatch::InsightRule',
       properties: {
         RuleBody: JSON.stringify({
@@ -96,7 +106,7 @@ export class DashboardStack extends cdk.NestedStack {
       },
     });
 
-    new cdk.CfnResource(this, 'URAResponseContributorInsights', {
+    addInsightRule('URAResponseContributorInsights', {
       type: 'AWS::CloudWatch::InsightRule',
       properties: {
         RuleBody: JSON.stringify({
@@ -126,7 +136,7 @@ export class DashboardStack extends cdk.NestedStack {
       },
     });
 
-    new cdk.CfnResource(this, 'URAResponseByChainContributorInsights', {
+    addInsightRule('URAResponseByChainContributorInsights', {
       type: 'AWS::CloudWatch::InsightRule',
       properties: {
         RuleBody: JSON.stringify({
@@ -156,7 +166,7 @@ export class DashboardStack extends cdk.NestedStack {
       },
     });
 
-    new aws_cloudwatch.CfnDashboard(this, 'UnifiedRoutingAPIDashboard', {
+    addDashboard('UnifiedRoutingAPIDashboard', {
       dashboardName: `UnifiedRoutingDashboard`,
       dashboardBody: JSON.stringify({
         periodOverride: 'inherit',
